@@ -1,0 +1,113 @@
+version: '3.8'
+
+services:
+  # ==========================================
+  # PostgreSQL - 状态存储与持久化
+  # ==========================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: titan-postgres
+    environment:
+      POSTGRES_DB: titan_db
+      POSTGRES_USER: titan_user
+      POSTGRES_PASSWORD: titan_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U titan_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==========================================
+  # Neo4j - 代码知识图谱
+  # ==========================================
+  neo4j:
+    image: neo4j:5.14-community
+    container_name: titan-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/titan_password
+      NEO4J_PLUGINS: '["apoc", "graph-data-science"]'
+      NEO4J_dbms_security_procedures_unrestricted: apoc.*,gds.*
+    ports:
+      - "7474:7474"  # HTTP
+      - "7687:7687"  # Bolt
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:7474 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  # ==========================================
+  # ChromaDB - 向量记忆数据库
+  # ==========================================
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: titan-chromadb
+    ports:
+      - "8000:8000"
+    volumes:
+      - chromadb_data:/chroma/chroma
+    environment:
+      ANONYMIZED_TELEMETRY: "false"
+      ALLOW_RESET: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v1/heartbeat || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==========================================
+  # MinIO - 对象存储 (代码制品、日志)
+  # ==========================================
+  minio:
+    image: minio/minio:latest
+    container_name: titan-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"  # API
+      - "9001:9001"  # Console
+    environment:
+      MINIO_ROOT_USER: titan_minio
+      MINIO_ROOT_PASSWORD: titan_minio_password
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==========================================
+  # Redis - 缓存与消息队列
+  # ==========================================
+  redis:
+    image: redis:7-alpine
+    container_name: titan-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  neo4j_data:
+  neo4j_logs:
+  chromadb_data:
+  minio_data:
+  redis_data:
+
+networks:
+  default:
+    name: titan-network
