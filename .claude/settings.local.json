@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pip install:*)",
+      "Bash(python:*)",
+      "Bash(PYTHONPATH=\"/Users/wang/PycharmProjects/project-titan-v6/packages:$PYTHONPATH\" python:*)",
+      "Bash(curl:*)",
+      "Bash(cat:*)",
+      "Bash(chmod:*)",
+      "Bash(bash start.sh:*)",
+      "Bash(lsof:*)",
+      "Bash(xargs kill:*)",
+      "Bash(API_RELOAD=false PYTHONPATH=\"/Users/wang/PycharmProjects/project-titan-v6/packages:$PYTHONPATH\" python:*)",
+      "Bash(ls:*)",
+      "Bash(COMPLETE_TEST_REPORT.md )",
+      "Bash(IMPLEMENTATION_COMPLETE.md )",
+      "Bash(SESSION_FIX_REPORT.md )",
+      "Bash(PROJECT_OVERVIEW.md )",
+      "Bash(DEEPSEEK_TEST_REPORT.md)",
+      "Bash(git add:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git reset:*)"
+    ]
+  }
+}

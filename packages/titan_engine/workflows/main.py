@@ -5,15 +5,22 @@ Titan Engine - 主编排逻辑
 按照架构文档中的数据流: L-1 -> L0 -> L1 -> L1.5 -> L2 -> L3 -> L-1
 """
 from langgraph.graph import StateGraph, END
-from langgraph.checkpoint.postgres import PostgresSaver
-from packages.titan_engine.state import AgentState
+from langgraph.checkpoint.memory import MemorySaver
+import sys
+from pathlib import Path
+
+# 添加项目根目录到 Python 路径
+current_file = Path(__file__).resolve()
+packages_dir = current_file.parent.parent.parent  # workflows -> titan-engine -> packages
+sys.path.insert(0, str(packages_dir))
+
+from titan_engine.state import AgentState
 
 
 # ==========================================
-# 导入各层 Agent (占位符，后续实现)
+# 导入各层 Agent
 # ==========================================
-# from packages.titan_engine.governance import finops, sentinel, firewall
-# from packages.titan_engine.agents import coo, pm, ux, architect, coder, sre
+from titan_engine.agents import coo, pm, ux, coder
 
 
 # ==========================================
@@ -31,7 +38,7 @@ def firewall_node(state: AgentState) -> AgentState:
     # - 检查是否包含恶意代码注入
     # - 检查输入长度是否超限
 
-    state["current_agent"] = "Firewall"
+    state["current_agent"] = ["Firewall"]
     return state
 
 
@@ -49,7 +56,7 @@ def finops_check_node(state: AgentState) -> AgentState:
 
     state["budget_usage"] = 0.0
     state["token_count"] = 0
-    state["current_agent"] = "FinOps"
+    state["current_agent"] = ["FinOps"]
     return state
 
 
@@ -60,20 +67,8 @@ def coo_node(state: AgentState) -> AgentState:
     """
     print("🧠 [COO] 分析需求并制定策略...")
 
-    user_intent = state.get("user_intent", "")
-
-    # TODO: 调用 LLM 拆解任务
-    # Prompt: "你是一个软件工程 COO，请将以下需求拆解为具体的技术任务..."
-
-    state["task_breakdown"] = [
-        {"id": "1", "title": "设计架构", "agent": "Architect", "status": "pending"},
-        {"id": "2", "title": "生成前端代码", "agent": "Coder_FE", "status": "pending"},
-        {"id": "3", "title": "生成后端代码", "agent": "Coder_BE", "status": "pending"},
-        {"id": "4", "title": "配置基础设施", "agent": "SRE", "status": "pending"},
-    ]
-
-    state["current_agent"] = "COO"
-    return state
+    # 调用真正的 COO Agent
+    return coo.run(state)
 
 
 def pm_node(state: AgentState) -> AgentState:
@@ -83,24 +78,8 @@ def pm_node(state: AgentState) -> AgentState:
     """
     print("📝 [PM] 撰写测试剧本...")
 
-    # TODO: 调用 LLM 生成 Gherkin 格式的测试用例
-    # Prompt: "根据需求生成 BDD 测试场景，使用 Gherkin 语法..."
-
-    state["bdd_specs"] = """
-Feature: 用户购物车
-  作为一个用户
-  我想要添加商品到购物车
-  以便稍后购买
-
-  Scenario: 添加商品到购物车
-    Given 我在商品详情页
-    When 我点击"加入购物车"按钮
-    Then 购物车数量应该增加 1
-    And 我应该看到成功提示
-"""
-
-    state["current_agent"] = "PM"
-    return state
+    # 调用真正的 PM Agent
+    return pm.run(state)
 
 
 def ux_node(state: AgentState) -> AgentState:
@@ -110,23 +89,8 @@ def ux_node(state: AgentState) -> AgentState:
     """
     print("🎨 [UX] 绘制 UI 原型...")
 
-    # TODO: 调用 GPT-4o 生成 React 组件代码
-    # Prompt: "生成一个购物车页面的 React 组件，使用 TailwindCSS..."
-
-    state["ui_prototype"] = """
-// ShoppingCart.tsx
-export default function ShoppingCart() {
-  return (
-    <div className="container mx-auto p-4">
-      <h1 className="text-2xl font-bold">购物车</h1>
-      {/* 商品列表 */}
-    </div>
-  )
-}
-"""
-
-    state["current_agent"] = "UX"
-    return state
+    # 调用真正的 UX Agent
+    return ux.run(state)
 
 
 def human_review_gate(state: AgentState) -> AgentState:
@@ -140,7 +104,7 @@ def human_review_gate(state: AgentState) -> AgentState:
     # 等待外部调用 /api/v1/approval 接口
 
     state["review_status"] = "pending"
-    state["current_agent"] = "HumanReview"
+    state["current_agent"] = ["HumanReview"]
     return state
 
 
@@ -153,7 +117,7 @@ def architect_node(state: AgentState) -> AgentState:
 
     # TODO: 调用 LLM 生成架构设计
     state["architecture_plan"] = "前后端分离，使用 Next.js + FastAPI + PostgreSQL"
-    state["current_agent"] = "Architect"
+    state["current_agent"] = ["Architect"]
     return state
 
 
@@ -164,14 +128,8 @@ def coder_node(state: AgentState) -> AgentState:
     """
     print("💻 [Coder] 开始编码...")
 
-    # TODO: 调用 DeepSeek-Coder 生成代码
-    state["code_files"] = {
-        "frontend/cart.tsx": "// React 代码",
-        "backend/cart_api.py": "# FastAPI 路由"
-    }
-
-    state["current_agent"] = "Coder"
-    return state
+    # 调用真正的 Coder Agent
+    return coder.run(state)
 
 
 def sre_node(state: AgentState) -> AgentState:
@@ -187,7 +145,7 @@ def sre_node(state: AgentState) -> AgentState:
         "k8s/deployment.yaml": "apiVersion: apps/v1..."
     }
 
-    state["current_agent"] = "SRE"
+    state["current_agent"] = ["SRE"]
     return state
 
 
@@ -205,7 +163,7 @@ def sentinel_node(state: AgentState) -> AgentState:
 
     state["compliance_status"] = "pass"
     state["security_issues"] = []
-    state["current_agent"] = "Sentinel"
+    state["current_agent"] = ["Sentinel"]
     return state
 
 
@@ -233,7 +191,7 @@ def sandbox_node(state: AgentState) -> AgentState:
     }
 
     state["sandbox_logs"] = "All tests passed ✅"
-    state["current_agent"] = "Sandbox"
+    state["current_agent"] = ["Sandbox"]
     return state
 
 
@@ -333,7 +291,7 @@ def create_workflow():
         {
             "architect": "architect",
             "pm": "pm",  # 拒绝则重新生成
-            "wait": "human_review"  # 继续等待
+            "wait": END  # 等待人类审核时暂停工作流
         }
     )
 
@@ -356,13 +314,15 @@ def create_workflow():
     )
 
     # ==========================================
-    # 编译图 (暂时不使用持久化)
+    # 编译图 (使用内存持久化支持断点续传)
     # ==========================================
-    # TODO: 集成 PostgresSaver 实现状态持久化
-    # checkpointer = PostgresSaver(conn_string=...)
-    # app = workflow.compile(checkpointer=checkpointer)
-
-    app = workflow.compile()
+    # 使用 MemorySaver 支持工作流暂停和恢复
+    # interrupt_after=["human_review"] 表示在 human_review 节点执行后中断，等待人类审核
+    checkpointer = MemorySaver()
+    app = workflow.compile(
+        checkpointer=checkpointer,
+        interrupt_after=["human_review"]  # 在人类审核后中断工作流
+    )
 
     return app
 

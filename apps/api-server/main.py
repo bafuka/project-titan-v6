@@ -4,13 +4,19 @@ Project Titan V6 - FastAPI 主应用
 """
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from contextlib import asynccontextmanager
+from pydantic import BaseModel
 import structlog
 import os
 from dotenv import load_dotenv
 
 # 加载环境变量
 load_dotenv()
+
+# 导入 Titan 引擎
+from titan_engine_integration import get_engine
 
 # 配置日志
 logger = structlog.get_logger()
@@ -21,12 +27,19 @@ async def lifespan(app: FastAPI):
     """应用生命周期管理"""
     # 启动时
     logger.info("🚀 Project Titan V6 启动中...")
-    logger.info("📊 连接数据库...")
+    logger.info("📊 初始化系统组件...")
+
+    # 初始化 Titan 引擎
+    try:
+        engine = get_engine()
+        logger.info("✅ Titan V6 引擎已初始化")
+    except Exception as e:
+        logger.error(f"❌ 引擎初始化失败: {str(e)}")
+        raise
 
     # TODO: 初始化数据库连接池
     # TODO: 初始化 Neo4j 连接
     # TODO: 初始化 ChromaDB 客户端
-    # TODO: 初始化 LangGraph 引擎
 
     logger.info("✅ 系统就绪，等待指令...")
 
@@ -54,6 +67,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# 挂载静态文件目录
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 # ==========================================
 # L-1: 治理层 - 健康检查
@@ -78,12 +94,8 @@ async def health_check():
 
 @app.get("/")
 async def root():
-    """根路径"""
-    return {
-        "message": "Welcome to Project Titan V6 - The Sovereign AI Software Factory",
-        "docs": "/docs",
-        "health": "/health"
-    }
+    """根路径 - 返回前端页面"""
+    return FileResponse("static/index.html")
 
 
 # ==========================================
@@ -142,9 +154,6 @@ async def websocket_chat(websocket: WebSocket):
 
             logger.info(f"📥 收到用户指令: {user_message}")
 
-            # L-1: Prompt 防火墙检查
-            # TODO: 实现 prompt injection 检测
-
             # 回显用户消息
             await manager.send_message({
                 "type": "user",
@@ -152,28 +161,61 @@ async def websocket_chat(websocket: WebSocket):
                 "timestamp": None
             }, websocket)
 
-            # 流式响应示例 (占位符)
-            # TODO: 调用 LangGraph 引擎处理
-            await manager.send_message({
-                "type": "agent",
-                "agent": "COO",
-                "content": f"收到您的需求：'{user_message}'",
-                "timestamp": None
-            }, websocket)
+            # 获取 Titan 引擎
+            engine = get_engine()
 
-            await manager.send_message({
-                "type": "agent",
-                "agent": "COO",
-                "content": "正在分析需求并分配任务...",
-                "timestamp": None
-            }, websocket)
+            # 流式处理用户请求
+            async for event in engine.process_request(user_message):
+                event_type = event.get("type")
 
-            # 模拟处理完成
-            await manager.send_message({
-                "type": "system",
-                "content": "✅ 初步分析完成。接下来将生成 UI 原型和 BDD 测试剧本。",
-                "timestamp": None
-            }, websocket)
+                if event_type == "error":
+                    await manager.send_message({
+                        "type": "error",
+                        "content": event.get("message"),
+                        "session_id": event.get("session_id"),
+                        "timestamp": None
+                    }, websocket)
+
+                elif event_type == "agent_update":
+                    agent_name = event.get("agent", "Unknown")
+                    message = event.get("message", "")
+
+                    await manager.send_message({
+                        "type": "agent",
+                        "agent": agent_name,
+                        "content": message,
+                        "data": event.get("data"),
+                        "session_id": event.get("session_id"),
+                        "timestamp": None
+                    }, websocket)
+
+                elif event_type == "human_review_required":
+                    await manager.send_message({
+                        "type": "review_required",
+                        "content": "请审核 UI 原型和 BDD 测试剧本",
+                        "ui_prototype": event.get("ui_prototype"),
+                        "bdd_specs": event.get("bdd_specs"),
+                        "task_breakdown": event.get("task_breakdown", []),
+                        "session_id": event.get("session_id"),
+                        "timestamp": None
+                    }, websocket)
+
+                elif event_type == "workflow_complete":
+                    await manager.send_message({
+                        "type": "system",
+                        "content": f"✅ 任务完成! Token 消耗: {event.get('token_count', 0)}",
+                        "session_id": event.get("session_id"),
+                        "timestamp": None
+                    }, websocket)
+
+                else:
+                    # 其他事件类型
+                    await manager.send_message({
+                        "type": "system",
+                        "content": event.get("message", ""),
+                        "session_id": event.get("session_id"),
+                        "timestamp": None
+                    }, websocket)
 
     except WebSocketDisconnect:
         manager.disconnect(websocket)
@@ -202,17 +244,43 @@ async def get_task(task_id: str):
 # ==========================================
 # L1.5: 人类审核 API
 # ==========================================
-@app.post("/api/v1/approval/{task_id}")
-async def approve_task(task_id: str, approved: bool):
+class ApprovalRequest(BaseModel):
+    """审核请求"""
+    approved: bool
+    feedback: str = ""
+
+
+@app.post("/api/v1/approval/{session_id}")
+async def approve_task(session_id: str, request: ApprovalRequest):
     """
     L1.5 人类审核关卡
     用户在这里批准或拒绝 UI 原型和 BDD 剧本
     """
-    # TODO: 更新 LangGraph 状态，继续执行或回退
+    engine = get_engine()
+
+    logger.info(
+        "📝 收到审核请求",
+        session_id=session_id,
+        approved=request.approved
+    )
+
+    # 使用 engine 的 continue_after_review 方法继续执行
+    # 注意：这里需要处理异步生成器
+    results = []
+    async for event in engine.continue_after_review(
+        session_id,
+        request.approved,
+        request.feedback
+    ):
+        results.append(event)
+        # 也可以通过 WebSocket 推送事件到前端
+        # 这里简化处理，只收集结果
+
     return {
-        "task_id": task_id,
-        "approved": approved,
-        "next_step": "L2_execution" if approved else "L1.5_revision"
+        "session_id": session_id,
+        "approved": request.approved,
+        "events": len(results),
+        "status": "继续执行中" if request.approved else "已拒绝"
     }
 
 
